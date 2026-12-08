@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulación 3D: Acoplamiento Orbital</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fuente Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <!-- Three.js r128 y OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #020617;
+      font-family: 'Inter', sans-serif;
+      color: #f8fafc;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Estilos personalizados para sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.25);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #f8fafc;
+      margin-top: -5px;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.25);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #f8fafc;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+    }
+
+    /* Scrollbar discreta para panel móvil */
+    .custom-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Contenedor 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Capa HUD -->
+  <div class="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
+
+    <!-- BARRA SUPERIOR: Título, Estado y Cámaras -->
+    <header class="flex flex-wrap items-start justify-between gap-2">
+      <!-- Identificación de misión -->
+      <div class="pointer-events-auto flex items-center gap-3 rounded-xl border border-slate-700/70 bg-slate-950/75 px-3.5 py-2.5 backdrop-blur-md shadow-xl">
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300">
+          <!-- Icono orbital SVG -->
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="3" />
+            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)" />
+            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(35 12 12)" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">
+            Acoplamiento Orbital 3D
+          </h1>
+          <p class="text-[11px] sm:text-xs text-slate-400">
+            Captura directa en esquina &rarr; Objetivo no cooperativo (2.000 kg)
+          </p>
+        </div>
+        <!-- Indicador de estado / confirmación -->
+        <div id="status-badge" class="ml-1 hidden sm:inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300">
+          <span id="status-dot" class="h-2 w-2 rounded-full bg-sky-400 animate-pulse"></span>
+          <span id="status-text">FASE 1: APROXIMACIÓN</span>
+        </div>
+      </div>
+
+      <!-- Botones de Cámara y Toggle HUD -->
+      <div class="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/70 bg-slate-950/75 p-1.5 backdrop-blur-md shadow-xl">
+        <button data-cam="general" class="cam-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition bg-sky-500/25 text-sky-200 border border-sky-400/50">
+          Vista General
+        </button>
+        <button data-cam="grippers" class="cam-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition text-slate-300 hover:bg-slate-800 border border-transparent">
+          Zoom Pinzas-Esquina
+        </button>
+        <button data-cam="follow" class="cam-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition text-slate-300 hover:bg-slate-800 border border-transparent">
+          Seguimiento
+        </button>
+        <button data-cam="side" class="cam-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition text-slate-300 hover:bg-slate-800 border border-transparent">
+          Satélite Objetivo
+        </button>
+        <!-- Botón colapsar telemetría en móvil/desktop -->
+        <button id="toggle-hud-btn" title="Mostrar/Ocultar Telemetría" class="ml-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition">
+          HUD
+        </button>
+      </div>
+    </header>
+
+    <!-- ZONA MEDIA: Panel de Telemetría (Derecha) + Banner de Acoplamiento -->
+    <div class="relative my-2 flex flex-1 items-start justify-end overflow-hidden">
+      <!-- Banner central de Acoplamiento Confirmado -->
+      <div id="docked-banner" class="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 hidden items-center gap-2 rounded-full border border-emerald-400/70 bg-emerald-950/85 px-4 py-2 text-xs sm:text-sm font-bold tracking-wide text-emerald-300 shadow-2xl backdrop-blur-md">
+        <svg class="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+        </svg>
+        SUJECIÓN FIRME EN ESQUINA — PRESIÓN ESTABILIZADA
+      </div>
+
+      <!-- Panel de Telemetría -->
+      <aside id="telemetry-panel" class="pointer-events-auto custom-scroll max-h-full w-72 sm:w-80 overflow-y-auto rounded-2xl border border-slate-700/70 bg-slate-950/80 p-3.5 backdrop-blur-md shadow-2xl transition-all duration-300">
+        <div class="mb-2.5 flex items-center justify-between border-b border-slate-800 pb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">Telemetría en Tiempo Real</span>
+          <span id="phase-pill" class="rounded-md bg-slate-800 px-2 py-0.5 font-mono-tech text-[11px] text-slate-200">FASE 1/4</span>
+        </div>
+
+        <!-- Fase actual descripción -->
+        <div class="mb-3 rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Fase de la maniobra</div>
+          <div id="hud-phase-name" class="mt-0.5 text-xs font-semibold text-white">Aproximación inicial</div>
+        </div>
+
+        <!-- Métricas numéricas -->
+        <div class="grid grid-cols-2 gap-2 mb-3">
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Tiempo</div>
+            <div class="mt-0.5 font-mono-tech text-sm font-semibold text-white">
+              <span id="hud-time">0.0</span> <span class="text-xs text-slate-400">/ <span id="hud-total-time">25.0</span> s</span>
+            </div>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Distancia a esquina</div>
+            <div class="mt-0.5 font-mono-tech text-sm font-semibold text-sky-300">
+              <span id="hud-distance">18.00</span> <span class="text-xs text-slate-400">m</span>
+            </div>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Velocidad rel.</div>
+            <div class="mt-0.5 font-mono-tech text-sm font-semibold text-amber-300">
+              <span id="hud-velocity">0.00</span> <span class="text-xs text-slate-400">m/s</span>
+            </div>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Aceleración</div>
+            <div class="mt-0.5 font-mono-tech text-sm font-semibold text-slate-200">
+              <span id="hud-accel">0.00</span> <span class="text-xs text-slate-400">m/s²</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Barra de Fuerza de Sujeción sobre la esquina -->
+        <div class="mb-3 rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+          <div class="flex items-center justify-between text-[11px] mb-1">
+            <span class="uppercase tracking-wider text-slate-400">Fuerza de agarre (esquina)</span>
+            <span id="hud-force" class="font-mono-tech font-semibold text-emerald-400">0 N</span>
+          </div>
+          <div class="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div id="hud-force-bar" class="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-100" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <!-- Estados de subsistemas -->
+        <div class="space-y-2 mb-3">
+          <div class="flex items-center justify-between rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2">
+            <span class="text-xs text-slate-400">Pinzas mecánicas</span>
+            <span id="hud-grippers" class="font-mono-tech text-xs font-semibold text-slate-200">Cerradas (espera)</span>
+          </div>
+          <div class="flex items-center justify-between rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2">
+            <span class="text-xs text-slate-400">Propulsores RCS</span>
+            <span id="hud-thrusters" class="font-mono-tech text-xs font-semibold text-sky-300">Impulso trasero</span>
+          </div>
+        </div>
+
+        <!-- Ficha comparativa de escala y masa -->
+        <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
+          <div class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Comparativa de Escala y Masa
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-[11px]">
+            <div class="rounded-lg bg-slate-950/70 p-2 border border-slate-800/80">
+              <div class="font-semibold text-sky-300">Satélite Servicio</div>
+              <div class="text-slate-300 mt-0.5">0,75 × 0,75 × 0,85 m</div>
+              <div class="text-slate-400">Masa: ~120 kg</div>
+              <div class="text-slate-500 text-[10px] mt-0.5">Paneles en cuerpo</div>
+            </div>
+            <div class="rounded-lg bg-slate-950/70 p-2 border border-slate-800/80">
+              <div class="font-semibold text-amber-300">Satélite Objetivo</div>
+              <div class="text-slate-300 mt-0.5">2,4 × 2,4 × 3,8 m</div>
+              <div class="text-slate-400">Masa: 2.000 kg</div>
+              <div class="text-slate-500 text-[10px] mt-0.5">MLI dorado + alas</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- BARRA INFERIOR: Controles de Tiempo, Duración y Línea de Tiempo -->
+    <footer class="pointer-events-auto rounded-2xl border border-slate-700/70 bg-slate-950/85 p-3 sm:p-4 backdrop-blur-md shadow-2xl">
+      <!-- Fila 1: Línea de tiempo interactiva con marcadores de fase -->
+      <div class="mb-3">
+        <div class="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+          <span class="font-medium text-slate-300">Línea de tiempo de la maniobra</span>
+          <span id="scrubber-percent" class="font-mono-tech text-sky-300">0%</span>
+        </div>
+
+        <!-- Barra visual de fases detrás del slider -->
+        <div class="relative flex items-center py-1">
+          <!-- Fondo segmentado por fases (0-25%, 25-65%, 65-88%, 88-100%) -->
+          <div class="pointer-events-none absolute left-0 right-0 flex h-2 overflow-hidden rounded-full bg-slate-800">
+            <div class="h-full bg-sky-500/45 border-r border-slate-950" style="width: 25%;" title="Fase 1: Aproximación inicial"></div>
+            <div class="h-full bg-amber-500/45 border-r border-slate-950" style="width: 40%;" title="Fase 2: Crucero y frenado"></div>
+            <div class="h-full bg-violet-500/45 border-r border-slate-950" style="width: 23%;" title="Fase 3: Alineación y apertura"></div>
+            <div class="h-full bg-emerald-500/55" style="width: 12%;" title="Fase 4: Contacto y bloqueo"></div>
+          </div>
+          <input id="timeline-slider" type="range" min="0" max="1000" value="0" step="1" class="relative z-10 w-full" aria-label="Línea de tiempo de la maniobra" />
+        </div>
+
+        <!-- Etiquetas de las 4 fases -->
+        <div class="mt-0.5 flex text-[10px] text-slate-400 select-none">
+          <div style="width: 25%;" class="truncate pr-1"><span class="text-sky-400 font-semibold">F1</span> Aproximación</div>
+          <div style="width: 40%;" class="truncate pr-1"><span class="text-amber-400 font-semibold">F2</span> Crucero / Frenado</div>
+          <div style="width: 23%;" class="truncate pr-1"><span class="text-violet-400 font-semibold">F3</span> Alineación Esquina</div>
+          <div style="width: 12%;" class="truncate text-right"><span class="text-emerald-400 font-semibold">F4</span> Presión</div>
+        </div>
+      </div>
+
+      <!-- Fila 2: Controles de reproducción + Duración Total -->
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <!-- Reproducción y velocidad -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="play-pause-btn" class="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 transition shadow-lg shadow-sky-500/25">
+            <svg id="icon-play" class="hidden h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="icon-pause" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+            <span id="play-pause-label">Pausar</span>
+          </button>
+
+          <button id="reset-btn" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 hover:bg-slate-700 active:scale-95 px-3 py-2 text-xs sm:text-sm font-medium text-slate-200 transition">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            Reiniciar
+          </button>
+
+          <!-- Selector de velocidad de reproducción -->
+          <div class="flex items-center rounded-xl border border-slate-700/80 bg-slate-900/90 p-1">
+            <span class="px-2 text-[11px] text-slate-400 hidden sm:inline">Vel:</span>
+            <button data-speed="0.25" class="speed-btn rounded-lg px-2 py-1 text-xs font-mono-tech text-slate-300 hover:bg-slate-800 transition">0.25x</button>
+            <button data-speed="0.5" class="speed-btn rounded-lg px-2 py-1 text-xs font-mono-tech text-slate-300 hover:bg-slate-800 transition">0.5x</button>
+            <button data-speed="1" class="speed-btn rounded-lg px-2 py-1 text-xs font-mono-tech bg-sky-500/25 text-sky-300 font-semibold transition">1x</button>
+            <button data-speed="2" class="speed-btn rounded-lg px-2 py-1 text-xs font-mono-tech text-slate-300 hover:bg-slate-800 transition">2x</button>
+            <button data-speed="4" class="speed-btn rounded-lg px-2 py-1 text-xs font-mono-tech text-slate-300 hover:bg-slate-800 transition">4x</button>
+          </div>
+        </div>
+
+        <!-- Control Principal: Duración Total de la Maniobra (5 s a 180 s) -->
+        <div class="flex flex-wrap items-center gap-3 rounded-xl border border-sky-500/40 bg-sky-950/35 px-3.5 py-2">
+          <div class="flex flex-col">
+            <label for="duration-slider" class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+              Duración total de maniobra
+            </label>
+            <span class="text-[10px] text-slate-400">Recalcula velocidad y cinemática en tiempo real</span>
+          </div>
+          <div class="flex flex-1 sm:flex-initial items-center gap-2.5 min-w-[180px]">
+            <input id="duration-slider" type="range" min="5" max="180" value="25" step="1" class="w-28 sm:w-36" />
+            <div class="flex items-center rounded-lg border border-slate-700 bg-slate-900 px-2 py-1">
+              <input id="duration-input" type="number" min="5" max="180" value="25" step="1" class="w-12 bg-transparent text-right font-mono-tech text-sm font-semibold text-white focus:outline-none" />
+              <span class="ml-1 text-xs text-slate-400">s</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. ESTADO DE LA SIMULACIÓN Y CINEMÁTICA
+    // =========================================================================
+    const simState = {
+      totalDuration: 25.0,    // Duración total configurable (5 s a 180 s)
+      currentTime: 0.0,       // Tiempo actual en segundos [0, totalDuration]
+      isPlaying: true,        // Estado de reproducción
+      playbackSpeed: 1.0,     // Multiplicador de velocidad (0.25x a 4x)
+      cameraMode: 'general',  // 'general' | 'grippers' | 'follow' | 'side'
+      initialDistance: 18.0,  // Distancia inicial a la esquina en metros
+      dockedOffset: 0.78,     // Distancia del centro del satélite pequeño al vértice de la esquina al acoplar
+      maxGripForceN: 450      // Fuerza máxima de sujeción sobre la esquina (Newtons)
+    };
+
+    // Coordenadas de la esquina frontal-derecha del satélite grande (sin dispositivo de acoplamiento)
+    const cornerPoint = new THREE.Vector3(1.20, 0.0, -0.35);
+    // Vector bisectriz exterior a 45° en el plano XZ
+    const approachDir = new THREE.Vector3(Math.SQRT1_2, 0, Math.SQRT1_2);
+    // Vector perpendicular en el plano XZ para pequeñas correcciones laterales
+    const lateralDir = new THREE.Vector3(-Math.SQRT1_2, 0, Math.SQRT1_2);
+    const hermiteKeys = [
+      { u: 0.00, d: 18.00, dd:  0.0 },
+      { u: 0.25, d: 13.00, dd: -36.0 },
+      { u: 0.65, d:  1.60, dd:  -9.0 },
+      { u: 0.88, d:  0.06, dd:  -1.2 },
+      { u: 0.91, d:  0.00, dd:   0.0 },
+      { u: 1.00, d:  0.00, dd:   0.0 }
+    ];
+
+    /**
+     * Evalúa la distancia d(u), su primera derivada dd/du y segunda derivada d2d/du2
+     * usando interpolación cúbica de Hermite por tramos.
+     */
+    function evaluateKinematics(u, totalDuration) {
+      const clampedU = Math.max(0, Math.min(1, u));
+      let idx = 0;
+      for (let i = 0; i < hermiteKeys.length - 1; i++) {
+        if (clampedU >= hermiteKeys[i].u && clampedU <= hermiteKeys[i + 1].u) {
+          idx = i;
+          break;
+        }
+      }
+
+      const k0 = hermiteKeys[idx];
+      const k1 = hermiteKeys[idx + 1];
+      const h = k1.u - k0.u;
+      const s = h > 0 ? (clampedU - k0.u) / h : 0;
+
+      const s2 = s * s;
+      const s3 = s2 * s;
+
+      // Bases de Hermite
+      const h00 =  2 * s3 - 3 * s2 + 1;
+      const h10 =      s3 - 2 * s2 + s;
+      const h01 = -2 * s3 + 3 * s2;
+      const h11 =      s3 -     s2;
+
+      const d = Math.max(0, h00 * k0.d + h10 * h * k0.dd + h01 * k1.d + h11 * h * k1.dd);
+
+      // Primera derivada respecto a s -> respecto a u
+      const dh00 =  6 * s2 - 6 * s;
+      const dh10 =  3 * s2 - 4 * s + 1;
+      const dh01 = -6 * s2 + 6 * s;
+      const dh11 =  3 * s2 - 2 * s;
+
+      const dd_du = h > 0 ? (dh00 * k0.d + dh10 * h * k0.dd + dh01 * k1.d + dh11 * h * k1.dd) / h : 0;
+
+      // Segunda derivada respecto a s -> respecto a u
+      const d2h00 =  12 * s - 6;
+      const d2h10 =   6 * s - 4;
+      const d2h01 = -12 * s + 6;
+      const d2h11 =   6 * s - 2;
+
+      const d2d_du2 = h > 0 ? (d2h00 * k0.d + d2h10 * h * k0.dd + d2h01 * k1.d + d2h11 * h * k1.dd) / (h * h) : 0;
+
+      // Velocidad relativa de aproximación (positiva al acercarse) y aceleración
+      const velocity = Math.max(0, -dd_du / totalDuration);
+      const acceleration = -d2d_du2 / (totalDuration * totalDuration);
+
+      // Pequeña corrección lateral de alineación durante F1-F3 que llega a 0 antes del contacto
+      let lateralX = 0;
+      let lateralY = 0;
+      if (clampedU < 0.85) {
+        const alignFactor = Math.pow(1 - clampedU / 0.85, 2);
+        lateralX = 0.45 * alignFactor * Math.sin(clampedU * Math.PI * 1.3);
+        lateralY = 0.25 * alignFactor;
+      }
+
+      return { distance: d, velocity, acceleration, lateralX, lateralY, u: clampedU };
+    }
+
+    // =========================================================================
+    // 2. GENERADORES DE TEXTURAS PROCEDURALES (SIN IMÁGENES EXTERNAS)
+    // =========================================================================
+
+    /**
+     * Genera una textura procedural de celdas fotovoltaicas azul oscuro/negras con rejilla plateada.
+     */
+    function createSolarPanelTexture(cols = 6, rows = 8) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Fondo oscuro fotovoltaico
+      ctx.fillStyle = '#07142b';
+      ctx.fillRect(0, 0, 512, 512);
+
+      const cellW = 512 / cols;
+      const cellH = 512 / rows;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = c * cellW;
+          const y = r * cellH;
+
+          // Ligera variación de tono por celda
+          const grad = ctx.createLinearGradient(x, y, x + cellW, y + cellH);
+          grad.addColorStop(0, '#0b1e42');
+          grad.addColorStop(0.5, '#0f2957');
+          grad.addColorStop(1, '#081733');
+          ctx.fillStyle = grad;
+          ctx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
+
+          // Finas líneas conductoras plateadas internas
+          ctx.strokeStyle = 'rgba(186, 210, 240, 0.22)';
+          ctx.lineWidth = 1;
+          for (let i = 1; i < 4; i++) {
+            const ly = y + (cellH / 4) * i;
+            ctx.beginPath();
+            ctx.moveTo(x + 3, ly);
+            ctx.lineTo(x + cellW - 3, ly);
+            ctx.stroke();
+          }
+
+          // Busbar central plateado
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x + cellW / 2, y + 2);
+          ctx.lineTo(x + cellW / 2, y + cellH - 2);
+          ctx.stroke();
+        }
+      }
+
+      // Marco plateado entre celdas
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.65)';
+      ctx.lineWidth = 3;
+      for (let c = 0; c <= cols; c++) {
+        ctx.beginPath();
+        ctx.moveTo(c * cellW, 0);
+        ctx.lineTo(c * cellW, 512);
+        ctx.stroke();
+      }
+      for (let r = 0; r <= rows; r++) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * cellH);
+        ctx.lineTo(512, r * cellH);
+        ctx.stroke();
+      }
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.anisotropy = 8;
+      return texture;
+    }
+
+    /**
+     * Genera textura y mapa de relieve (bumpMap) para manta térmica dorada MLI arrugada.
+     */
+    function createGoldMLITextures() {
+      const size = 512;
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = size;
+      colorCanvas.height = size;
+      const cCtx = colorCanvas.getContext('2d');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = size;
+      bumpCanvas.height = size;
+      const bCtx = bumpCanvas.getContext('2d');
+
+      // Base dorada metálica
+      cCtx.fillStyle = '#c8921e';
+      cCtx.fillRect(0, 0, size, size);
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Facetas triangulares/poligonales arrugadas
+      for (let i = 0; i < 420; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 14 + Math.random() * 38;
+        const angle = Math.random() * Math.PI * 2;
+
+        const shade = Math.floor(155 + Math.random() * 90);
+        const goldR = Math.min(255, shade + 40);
+        const goldG = Math.min(230, Math.floor(shade * 0.78));
+        const goldB = Math.floor(shade * 0.16);
+
+        cCtx.fillStyle = `rgba(${goldR}, ${goldG}, ${goldB}, 0.55)`;
+        bCtx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, 0.55)`;
+
+        [cCtx, bCtx].forEach(ctx => {
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
+          ctx.lineTo(x + Math.cos(angle + 1.1) * r * 0.85, y + Math.sin(angle + 1.1) * r * 0.85);
+          ctx.closePath();
+          ctx.fill();
+        });
+      }
+
+      // Costuras de paneles MLI
+      cCtx.strokeStyle = 'rgba(110, 72, 10, 0.5)';
+      cCtx.lineWidth = 2;
+      for (let i = 1; i < 4; i++) {
+        const p = (size / 4) * i;
+        cCtx.beginPath(); cCtx.moveTo(p, 0); cCtx.lineTo(p, size); cCtx.stroke();
+        cCtx.beginPath(); cCtx.moveTo(0, p); cCtx.lineTo(size, p); cCtx.stroke();
+      }
+
+      const map = new THREE.CanvasTexture(colorCanvas);
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      return { map, bumpMap };
+    }
+
+    /**
+     * Genera textura procedural de la Tierra (océano profundo, continentes sutiles y nubes).
+     */
+    function createEarthTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, 0, 512);
+      grad.addColorStop(0, '#0c2d5e');
+      grad.addColorStop(0.5, '#0b3b78');
+      grad.addColorStop(1, '#08234a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1024, 512);
+
+      // Manchas de continentes suaves
+      for (let i = 0; i < 35; i++) {
+        const x = Math.random() * 1024;
+        const y = 70 + Math.random() * 370;
+        const rx = 30 + Math.random() * 90;
+        const ry = 20 + Math.random() * 55;
+        ctx.fillStyle = `rgba(38, 92, 68, ${0.25 + Math.random() * 0.35})`;
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, Math.random() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Bandas de nubes blancas translúcidas
+      for (let i = 0; i < 140; i++) {
+        const x = Math.random() * 1024;
+        const y = Math.random() * 512;
+        const rx = 25 + Math.random() * 110;
+        const ry = 6 + Math.random() * 20;
+        ctx.fillStyle = `rgba(235, 245, 255, ${0.12 + Math.random() * 0.25})`;
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, (Math.random() - 0.5) * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    /**
+     * Genera textura procedural degradada para los chorros de gas de los propulsores RCS.
+     * En ConeGeometry, la parte superior del canvas (y=0) corresponde a la punta (tobera)
+     * y la parte inferior (y=height) al extremo ancho donde el gas se disipa en el vacío.
+     */
+    function createPlumeTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+
+      // Degradado longitudinal desde blanco intenso en la salida hasta transparente
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.98)');
+      grad.addColorStop(0.18, 'rgba(220, 245, 255, 0.85)');
+      grad.addColorStop(0.55, 'rgba(180, 225, 255, 0.38)');
+      grad.addColorStop(0.85, 'rgba(140, 200, 255, 0.10)');
+      grad.addColorStop(1.0, 'rgba(140, 200, 255, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 256);
+
+      // Filamentos sutiles de flujo de gas a alta velocidad
+      for (let i = 0; i < 18; i++) {
+        const x = Math.random() * 128;
+        const w = 2 + Math.random() * 6;
+        const streakGrad = ctx.createLinearGradient(0, 0, 0, 220);
+        streakGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.35)');
+        streakGrad.addColorStop(0.6, 'rgba(255, 255, 255, 0.12)');
+        streakGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+        ctx.fillStyle = streakGrad;
+        ctx.fillRect(x, 0, w, 220);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    // =========================================================================
+    // 3. ESCENA THREE.JS, LUCES, ESTRELLAS Y TIERRA
+    // =========================================================================
+    let scene, camera, renderer, controls;
+    let largeSatGroup, smallSatGroup;
+    let gripperPivots = []; // Referencias a las pinzas articuladas (izquierda y derecha)
+    let contactPadMeshes = []; // Almohadillas de presión con indicador visual de contacto
+    let plumes = {
+      rear: [],    // Propulsores traseros (aceleración hacia la esquina)
+      front: [],   // Propulsores frontales (frenado)
+      lateral: []  // Propulsores laterales (alineación)
+    };
+    let statusLedMesh; // LED de estado en el satélite pequeño
+
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x020617);
+
+      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 2500);
+      camera.position.set(14.5, 6.8, 14.5);
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.minDistance = 0.8;
+      controls.maxDistance = 85;
+      controls.target.set(3.5, 0, 2.0);
+
+      // Iluminación solar direccional realista
+      const sunLight = new THREE.DirectionalLight(0xfff7e6, 2.6);
+      sunLight.position.set(30, 22, 18);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 5;
+      sunLight.shadow.camera.far = 90;
+      const d = 18;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      scene.add(sunLight);
+
+      // Luz de rebote terrestre (albedo azulado desde abajo)
+      const earthBounce = new THREE.DirectionalLight(0x38bdf8, 0.75);
+      earthBounce.position.set(-15, -25, 10);
+      scene.add(earthBounce);
+
+      // Luz ambiental espacial muy suave
+      const ambient = new THREE.AmbientLight(0x1e293b, 0.55);
+      scene.add(ambient);
+
+      buildSpaceEnvironment();
+      buildLargeSatellite();
+      buildSmallSatellite();
+
+      window.addEventListener('resize', onWindowResize);
+    }
+
+    /**
+     * Crea el campo de estrellas y la curvatura iluminada de la Tierra al fondo.
+     */
+    function buildSpaceEnvironment() {
+      // Campo de estrellas
+      const starCount = 2600;
+      const starGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(starCount * 3);
+      const colors = new Float32Array(starCount * 3);
+
+      for (let i = 0; i < starCount; i++) {
+        const r = 300 + Math.random() * 700;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+        positions[i * 3 + 2] = r * Math.cos(phi);
+
+        const tint = Math.random();
+        const c = tint > 0.85 ? new THREE.Color(0xbae6fd) : tint > 0.7 ? new THREE.Color(0xfef3c7) : new THREE.Color(0xffffff);
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+
+      starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const starMat = new THREE.PointsMaterial({ size: 1.4, vertexColors: true, transparent: true, opacity: 0.9 });
+      scene.add(new THREE.Points(starGeo, starMat));
+
+      // Curvatura de la Tierra al fondo
+      const earthGroup = new THREE.Group();
+      const earthRadius = 190;
+      const earthGeo = new THREE.SphereGeometry(earthRadius, 64, 64);
+      const earthMat = new THREE.MeshPhongMaterial({
+        map: createEarthTexture(),
+        shininess: 18,
+        specular: new THREE.Color(0x224466)
+      });
+      const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+      earthGroup.add(earthMesh);
+
+      // Halo atmosférico azulado
+      const atmoGeo = new THREE.SphereGeometry(earthRadius * 1.018, 64, 64);
+      const atmoMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.BackSide
+      });
+      earthGroup.add(new THREE.Mesh(atmoGeo, atmoMat));
+
+      earthGroup.position.set(-45, -205, -95);
+      earthGroup.rotation.z = 0.25;
+      scene.add(earthGroup);
+    }
+
+    // =========================================================================
+    // 4. SATÉLITE GRANDE (OBJETIVO NO COOPERATIVO DE 2 TONELADAS: 2.4m x 2.4m x 3.8m)
+    //    SIN DISPOSITIVO DE ACOPLAMIENTO — CON MARCOS ESTRUCTURALES EN ESQUINAS
+    // =========================================================================
+    function buildLargeSatellite() {
+      largeSatGroup = new THREE.Group();
+
+      const mliTex = createGoldMLITextures();
+      const goldMLIMat = new THREE.MeshStandardMaterial({
+        map: mliTex.map,
+        bumpMap: mliTex.bumpMap,
+        bumpScale: 0.045,
+        metalness: 0.85,
+        roughness: 0.32
+      });
+
+      const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.75, roughness: 0.35 });
+      const cornerFrameMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.28 });
+      const silverMetalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 });
+      const whiteRadiatorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.15, roughness: 0.4 });
+      const solarWingMat = new THREE.MeshStandardMaterial({
+        map: createSolarPanelTexture(8, 6),
+        metalness: 0.35,
+        roughness: 0.22
+      });
+
+      // Bus principal (2.4m x 2.4m x 3.8m). Cara frontal en z = -0.35, cara derecha en x = +1.20
+      const busCenterZ = -0.35 - 1.9; // -2.25
+      const busGeo = new THREE.BoxGeometry(2.4, 2.4, 3.8);
+      const busMesh = new THREE.Mesh(busGeo, goldMLIMat);
+      busMesh.position.set(0, 0, busCenterZ);
+      busMesh.castShadow = true;
+      busMesh.receiveShadow = true;
+      largeSatGroup.add(busMesh);
+
+      // Marcos estructurales metálicos visibles en las 4 aristas verticales del bus
+      // (esquina frontal-derecha en x = +1.20, z = -0.35 donde se acoplarán las pinzas)
+      const edgeOffsets = [
+        [ 1.20, -0.35],
+        [-1.20, -0.35],
+        [ 1.20, -4.15],
+        [-1.20, -4.15]
+      ];
+      edgeOffsets.forEach(([ex, ez]) => {
+        const verticalRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.44, 0.08), cornerFrameMat);
+        verticalRail.position.set(ex, 0, ez);
+        largeSatGroup.add(verticalRail);
+      });
+
+      // Marcos horizontales frontal y trasero
+      [-0.35, -4.15].forEach(ez => {
+        [-1.20, 1.20].forEach(ey => {
+          const hRail = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.07, 0.07), cornerFrameMat);
+          hRail.position.set(0, ey, ez);
+          largeSatGroup.add(hRail);
+        });
+      });
+
+      // Sensores ópticos convencionales en la cara frontal (sin puerto ni anillo de acoplamiento)
+      const starTracker = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.16, 16), darkMetalMat);
+      starTracker.rotation.x = Math.PI / 2;
+      starTracker.position.set(-0.55, 0.55, -0.27);
+      largeSatGroup.add(starTracker);
+
+      const sensorBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.12), darkMetalMat);
+      sensorBox.position.set(-0.45, -0.5, -0.29);
+      largeSatGroup.add(sensorBox);
+
+      // --- GRANDES PANELES SOLARES DESPLEGADOS EN ALAS LATERALES (+X y -X) ---
+      [-1, 1].forEach(side => {
+        const wingGroup = new THREE.Group();
+        // Yugo de conexión
+        const yoke = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 12), silverMetalMat);
+        yoke.rotation.z = Math.PI / 2;
+        yoke.position.set(side * 1.65, 0, busCenterZ);
+        wingGroup.add(yoke);
+
+        // 3 segmentos por ala (total ~6.2 m por lado)
+        for (let i = 0; i < 3; i++) {
+          const panelW = 1.95;
+          const panelH = 2.05;
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(panelW, panelH, 0.045), solarWingMat);
+          panel.position.set(side * (3.05 + i * 2.05), 0, busCenterZ);
+          panel.rotation.x = 0.22; // Inclinación hacia el sol
+          panel.castShadow = true;
+          panel.receiveShadow = true;
+          wingGroup.add(panel);
+
+          // Marco metálico del segmento
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, panelH + 0.06, 0.07), darkMetalMat);
+          bar.position.set(side * (2.08 + i * 2.05), 0, busCenterZ);
+          bar.rotation.x = 0.22;
+          wingGroup.add(bar);
+        }
+        largeSatGroup.add(wingGroup);
+      });
+
+      // --- ANTENAS PARABÓLICAS DE COMUNICACIONES ---
+      function createDish(radius) {
+        const dishGroup = new THREE.Group();
+        const points = [];
+        for (let i = 0; i <= 12; i++) {
+          const r = (i / 12) * radius;
+          const y = (r * r) * 0.35;
+          points.push(new THREE.Vector2(r, y));
+        }
+        const dishGeo = new THREE.LatheGeometry(points, 28);
+        const dishMesh = new THREE.Mesh(dishGeo, whiteRadiatorMat);
+        dishMesh.material.side = THREE.DoubleSide;
+        dishGroup.add(dishMesh);
+
+        // Mástil del receptor (feed horn)
+        const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.02, radius * 0.75, 12), darkMetalMat);
+        horn.position.y = radius * 0.4;
+        dishGroup.add(horn);
+        return dishGroup;
+      }
+
+      const mainDish = createDish(0.85);
+      mainDish.position.set(0, 1.55, busCenterZ - 0.5);
+      mainDish.rotation.x = 0.45;
+      largeSatGroup.add(mainDish);
+
+      const auxDish = createDish(0.5);
+      auxDish.position.set(0.8, 1.4, busCenterZ + 0.9);
+      auxDish.rotation.set(0.3, 0, -0.4);
+      largeSatGroup.add(auxDish);
+
+      // --- RADIADORES TÉRMICOS BLANCOS (inferior y superior) ---
+      const radiatorBottom = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.08, 2.8), whiteRadiatorMat);
+      radiatorBottom.position.set(0, -1.26, busCenterZ);
+      largeSatGroup.add(radiatorBottom);
+
+      // Tobera principal trasera del satélite grande
+      const mainNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.48, 0.65, 24, 1, true), darkMetalMat);
+      mainNozzle.material.side = THREE.DoubleSide;
+      mainNozzle.rotation.x = Math.PI / 2;
+      mainNozzle.position.set(0, 0, busCenterZ - 2.2);
+      largeSatGroup.add(mainNozzle);
+
+      scene.add(largeSatGroup);
+    }
+
+    // =========================================================================
+    // 5. SATÉLITE PEQUEÑO ("LAVADORA": 0.75m x 0.75m x 0.85m)
+    // =========================================================================
+    function buildSmallSatellite() {
+      smallSatGroup = new THREE.Group();
+
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.3 });
+      const darkFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.35 });
+      const clawMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+      const jointMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.6, roughness: 0.35 });
+      const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.9, roughness: 0.25 });
+
+      const bodySolarMat = new THREE.MeshStandardMaterial({
+        map: createSolarPanelTexture(4, 5),
+        metalness: 0.35,
+        roughness: 0.2
+      });
+
+      // Cuerpo cúbico/cuadrado (~0.75 x 0.75 x 0.85 m)
+      const W = 0.75, H = 0.75, L = 0.85;
+      const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(W, H, L), bodyMat);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      smallSatGroup.add(bodyMesh);
+
+      // Paneles solares PEGADOS directamente a las 4 caras (superior, inferior, izquierda, derecha)
+      // SIN alas desplegables
+      const pThick = 0.022;
+      const pW = W - 0.08;
+      const pL = L - 0.10;
+
+      // Cara superior (+Y) y cara inferior (-Y)
+      [1, -1].forEach(dir => {
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(pW, pThick, pL), bodySolarMat);
+        panel.position.set(0, dir * (H / 2 + pThick / 2), 0);
+        smallSatGroup.add(panel);
+      });
+
+      // Cara derecha (+X) y cara izquierda (-X)
+      [1, -1].forEach(dir => {
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(pThick, pW, pL), bodySolarMat);
+        panel.position.set(dir * (W / 2 + pThick / 2), 0, 0);
+        smallSatGroup.add(panel);
+      });
+
+      // Panel solar trasero pequeño centrado
+      const rearPanel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, pThick), bodySolarMat);
+      rearPanel.position.set(0, 0, L / 2 + pThick / 2);
+      smallSatGroup.add(rearPanel);
+
+      // LED indicador de estado en la parte superior frontal
+      statusLedMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.032, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      statusLedMesh.position.set(0, H / 2 + 0.03, -L / 2 + 0.08);
+      smallSatGroup.add(statusLedMesh);
+
+      // --- PROPULSORES RCS EN LAS 4 ESQUINAS (TRASEROS, FRONTALES Y LATERALES) ---
+      const plumeTex = createPlumeTexture();
+      const outerPlumeGeo = new THREE.ConeGeometry(0.18, 1.35, 16, 1, true);
+      outerPlumeGeo.translate(0, -0.675, 0); // Punta en el origen (salida de tobera), se extiende hacia -Y
+
+      const innerPlumeGeo = new THREE.ConeGeometry(0.075, 0.65, 14, 1, true);
+      innerPlumeGeo.translate(0, -0.325, 0);
+
+      const puffGeo = new THREE.SphereGeometry(0.055, 10, 10);
+
+      function createPlumeGroup(outerColorHex = 0x38bdf8, coreColorHex = 0xe0f2fe) {
+        const group = new THREE.Group();
+
+        // Cono exterior de gas expandiéndose en el vacío
+        const outerMat = new THREE.MeshBasicMaterial({
+          color: outerColorHex,
+          map: plumeTex,
+          transparent: true,
+          opacity: 0.82,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const outerMesh = new THREE.Mesh(outerPlumeGeo, outerMat);
+        group.add(outerMesh);
+
+        // Núcleo interior brillante del chorro
+        const innerMat = new THREE.MeshBasicMaterial({
+          color: coreColorHex,
+          map: plumeTex,
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const innerMesh = new THREE.Mesh(innerPlumeGeo, innerMat);
+        group.add(innerMesh);
+
+        // Brillo en la boca de la tobera
+        const glowMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const glowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), glowMat);
+        glowMesh.position.set(0, -0.02, 0);
+        group.add(glowMesh);
+
+        // Partículas de gas en movimiento que salen disparadas hacia -Y
+        const puffs = [];
+        for (let i = 0; i < 4; i++) {
+          const pMat = new THREE.MeshBasicMaterial({
+            color: outerColorHex,
+            transparent: true,
+            opacity: 0.5,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          });
+          const puff = new THREE.Mesh(puffGeo, pMat);
+          puff.userData.phaseOffset = i / 4;
+          group.add(puff);
+          puffs.push(puff);
+        }
+
+        group.userData.puffs = puffs;
+        group.visible = false;
+        return group;
+      }
+
+      const corners = [
+        [ 1,  1],
+        [-1,  1],
+        [ 1, -1],
+        [-1, -1]
+      ];
+
+      corners.forEach(([sx, sy]) => {
+        const cx = sx * (W / 2 - 0.05);
+        const cy = sy * (H / 2 - 0.05);
+
+        // 1) Propulsor trasero: apunta hacia +Z (hacia atrás) para impulsar hacia -Z (esquina)
+        const rearNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.042, 0.08, 12), nozzleMat);
+        rearNozzle.rotation.x = -Math.PI / 2;
+        rearNozzle.position.set(cx, cy, L / 2 + 0.035);
+        smallSatGroup.add(rearNozzle);
+
+        const rearPlume = createPlumeGroup(0x38bdf8, 0xf0f9ff);
+        rearPlume.rotation.x = -Math.PI / 2; // -Y rotado -90° en X apunta hacia +Z (hacia afuera)
+        rearPlume.position.set(cx, cy, L / 2 + 0.075);
+        smallSatGroup.add(rearPlume);
+        plumes.rear.push(rearPlume);
+
+        // 2) Propulsor frontal: apunta hacia -Z (hacia adelante) para frenar la aproximación
+        const frontNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.034, 0.065, 12), nozzleMat);
+        frontNozzle.rotation.x = Math.PI / 2;
+        frontNozzle.position.set(cx, cy, -L / 2 - 0.03);
+        smallSatGroup.add(frontNozzle);
+
+        const frontPlume = createPlumeGroup(0xfbbf24, 0xfffbeb);
+        frontPlume.rotation.x = Math.PI / 2; // -Y rotado +90° en X apunta hacia -Z (hacia afuera)
+        frontPlume.position.set(cx, cy, -L / 2 - 0.065);
+        smallSatGroup.add(frontPlume);
+        plumes.front.push(frontPlume);
+
+        // 3) Propulsor lateral: apunta hacia +/-X para correcciones de alineación
+        const latNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.028, 0.055, 10), nozzleMat);
+        latNozzle.rotation.z = sx * Math.PI / 2;
+        latNozzle.position.set(sx * (W / 2 + 0.025), cy * 0.75, -L / 4);
+        smallSatGroup.add(latNozzle);
+
+        const latPlume = createPlumeGroup(0x7dd3fc, 0xffffff);
+        latPlume.rotation.z = sx * Math.PI / 2; // -Y rotado sx*90° en Z apunta hacia sx*X (hacia afuera)
+        latPlume.position.set(sx * (W / 2 + 0.055), cy * 0.75, -L / 4);
+        smallSatGroup.add(latPlume);
+        plumes.lateral.push(latPlume);
+      });
+
+      // --- PINZAS MECÁNICAS ROBUSTAS EN LA CARA FRONTAL (z = -L/2 = -0.425) ---
+      // Diseñadas como 2 pares de mordazas articuladas (izquierda y derecha) que se abren
+      // para abarcar los dos planos de la esquina (a 90°) y presionan firmemente sobre ellos.
+      const gripperBase = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.08), darkFrameMat);
+      gripperBase.position.set(0, 0, -L / 2 - 0.04);
+      smallSatGroup.add(gripperBase);
+
+      gripperPivots = [];
+      contactPadMeshes = [];
+
+      // 2 mordazas izquierdas (arriba y abajo) y 2 mordazas derechas (arriba y abajo)
+      const jawConfigs = [
+        { side: -1, y:  0.16 },
+        { side: -1, y: -0.16 },
+        { side:  1, y:  0.16 },
+        { side:  1, y: -0.16 }
+      ];
+
+      jawConfigs.forEach(({ side, y }) => {
+        const pivot = new THREE.Group();
+        // Pivote montado en el lateral izquierdo o derecho de la base frontal
+        pivot.position.set(side * 0.26, y, -L / 2 - 0.07);
+        pivot.userData.side = side;
+
+        // Articulación visible (cilindro metálico dorado/naranja)
+        const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.11, 14), jointMat);
+        pivot.add(hinge);
+
+        // Brazo proximal robusto (se extiende hacia adelante en -Z y ligeramente hacia afuera)
+        const arm1 = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.085, 0.30), clawMat);
+        arm1.position.set(side * 0.06, 0, -0.14);
+        arm1.rotation.y = side * 0.32;
+        pivot.add(arm1);
+
+        // Codo articulado
+        const elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.095, 12), jointMat);
+        elbow.position.set(side * 0.11, 0, -0.28);
+        pivot.add(elbow);
+
+        // Brazo distal inclinado hacia adentro para presionar paralelamente la cara de la esquina (45°)
+        const arm2 = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.08, 0.26), clawMat);
+        arm2.position.set(side * 0.16, 0, -0.39);
+        arm2.rotation.y = side * -0.45;
+        pivot.add(arm2);
+
+        // Almohadilla de presión/agarre apoyada directamente contra la cara de la esquina
+        const padMat = new THREE.MeshStandardMaterial({
+          color: 0x334155,
+          emissive: 0x000000,
+          emissiveIntensity: 0.0,
+          metalness: 0.3,
+          roughness: 0.7
+        });
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.10, 0.16), padMat);
+        pad.position.set(side * 0.13, 0, -0.42);
+        pad.rotation.y = side * -0.45;
+        pivot.add(pad);
+
+        contactPadMeshes.push(pad);
+        smallSatGroup.add(pivot);
+        gripperPivots.push(pivot);
+      });
+
+      // Orientar el satélite pequeño a 45° mirando directamente hacia la esquina frontal-derecha
+      smallSatGroup.rotation.y = Math.PI / 4;
+
+      // Posición inicial sobre la bisectriz de la esquina
+      smallSatGroup.position.copy(cornerPoint).addScaledVector(approachDir, simState.dockedOffset + simState.initialDistance);
+      scene.add(smallSatGroup);
+    }
+
+    // =========================================================================
+    // 6. ACTUALIZACIÓN DE FASES, PINZAS, PROPULSORES Y CÁMARA
+    // =========================================================================
+    function updateSimulationVisuals(elapsedClock) {
+      const u = simState.currentTime / simState.totalDuration;
+      const kin = evaluateKinematics(u, simState.totalDuration);
+
+      // Posición del satélite pequeño a lo largo de la bisectriz a 45° de la esquina
+      const radialDist = simState.dockedOffset + kin.distance;
+      smallSatGroup.position
+        .copy(cornerPoint)
+        .addScaledVector(approachDir, radialDist)
+        .addScaledVector(lateralDir, kin.lateralX);
+      smallSatGroup.position.y = kin.lateralY;
+
+      // Determinar fase actual y estados
+      let phaseNum = 1;
+      let phaseName = 'Aproximación hacia la esquina';
+      let badgeText = 'FASE 1: APROXIMACIÓN';
+      // Ángulo de apertura de mordazas (radianes): 0 = cerradas/tránsito, positivo = abiertas hacia afuera
+      let openAngle = 0.02;
+      let gripForceN = 0;
+      let gripperLabel = 'Cerradas (tránsito)';
+      let thrusterLabel = 'Impulso trasero';
+
+      let rearPower = 0;
+      let frontPower = 0;
+      let latPower = 0;
+
+      if (u < 0.25) {
+        // FASE 1: Aproximación inicial
+        phaseNum = 1;
+        phaseName = 'Aproximación inicial hacia esquina';
+        badgeText = 'FASE 1: APROXIMACIÓN';
+        rearPower = 0.4 + 0.6 * Math.sin((u / 0.25) * Math.PI);
+        openAngle = 0.02;
+        gripperLabel = 'Cerradas (tránsito)';
+        thrusterLabel = 'Impulso trasero RCS';
+      } else if (u < 0.65) {
+        // FASE 2: Crucero y frenado
+        phaseNum = 2;
+        phaseName = 'Crucero y frenado hacia bisectriz';
+        badgeText = 'FASE 2: FRENADO';
+        const f2 = (u - 0.25) / 0.40;
+        if (f2 > 0.22) {
+          frontPower = 0.35 + 0.65 * Math.sin(((f2 - 0.22) / 0.78) * Math.PI);
+          thrusterLabel = 'Frenado frontal RCS';
+        } else {
+          thrusterLabel = 'Crucero inercial';
+        }
+        openAngle = 0.02;
+        gripperLabel = 'Cerradas (tránsito)';
+      } else if (u < 0.88) {
+        // FASE 3: Alineación a 45° con la esquina y apertura amplia de pinzas
+        phaseNum = 3;
+        phaseName = 'Alineación a esquina y apertura';
+        badgeText = 'FASE 3: ALINEACIÓN ESQUINA';
+        const f3 = (u - 0.65) / 0.23;
+        // Se abren ampliamente (hasta 0.56 rad) para abarcar las dos caras de la esquina sin tocarlas
+        openAngle = 0.02 + 0.54 * Math.min(1, f3 * 1.15);
+        gripperLabel = f3 < 0.85 ? 'Abriendo para esquina...' : 'Abiertas (abarcando)';
+        frontPower = 0.18 * (1 - f3);
+        latPower = (Math.sin(elapsedClock * 10) > 0.35 && f3 < 0.85) ? 0.6 : 0;
+        thrusterLabel = latPower > 0 ? 'Pulsos laterales' : 'Frenado fino';
+      } else {
+        // FASE 4: Cierre, presión contra las dos caras de la esquina y sujeción firme
+        phaseNum = 4;
+        const f4 = (u - 0.88) / 0.12;
+        if (f4 < 0.65) {
+          phaseName = 'Cierre y presión sobre la esquina';
+          badgeText = 'FASE 4: PRESIÓN EN ESQUINA';
+          const closeT = Math.min(1, Math.max(0, (f4 - 0.12) / 0.53));
+          // Se cierran desde 0.56 rad hasta 0.20 rad (almohadillas apoyadas firmemente en las dos caras a 45°)
+          openAngle = 0.56 - 0.36 * closeT;
+          // La fuerza de agarre sube progresivamente al hacer contacto con las caras
+          gripForceN = Math.round(simState.maxGripForceN * Math.pow(closeT, 1.5));
+          gripperLabel = 'Aplicando presión...';
+          thrusterLabel = 'Apagados';
+        } else {
+          phaseName = 'Sujeción firme sobre la esquina';
+          badgeText = 'SUJECIÓN CONFIRMADA';
+          openAngle = 0.20;
+          gripForceN = simState.maxGripForceN;
+          gripperLabel = 'Sujeción firme (450 N)';
+          thrusterLabel = 'Apagados';
+        }
+      }
+
+      // Aplicar rotación simétrica a las pinzas (side = +1 abre hacia +Y, side = -1 abre hacia -Y)
+      gripperPivots.forEach(pivot => {
+        const s = pivot.userData.side;
+        pivot.rotation.y = s * openAngle;
+      });
+      // Animar chorros de propulsores con parpadeo realista y partículas de gas en expansión
+      const flicker = 0.88 + 0.24 * Math.sin(elapsedClock * 42);
+
+      function animatePlumeGroup(plumeGroup, isActive, scaleXZ, scaleY, speed = 3.2) {
+        plumeGroup.visible = isActive;
+        if (!isActive) return;
+
+        plumeGroup.scale.set(scaleXZ, scaleY, scaleXZ);
+        const puffs = plumeGroup.userData.puffs;
+        if (puffs) {
+          puffs.forEach(puff => {
+            const t = (elapsedClock * speed + puff.userData.phaseOffset) % 1;
+            puff.position.set(0, -0.12 - t * 1.35, 0);
+            const s = 0.65 + t * 2.4;
+            puff.scale.set(s, s, s);
+            puff.material.opacity = Math.max(0, (1 - t) * 0.55);
+          });
+        }
+      }
+
+      plumes.rear.forEach(p => {
+        animatePlumeGroup(p, rearPower > 0.04, 0.85 + rearPower * 0.35, (0.55 + rearPower * 0.95) * flicker, 3.6);
+      });
+      plumes.front.forEach(p => {
+        animatePlumeGroup(p, frontPower > 0.04, 0.75 + frontPower * 0.3, (0.45 + frontPower * 0.85) * flicker, 3.4);
+      });
+      plumes.lateral.forEach((p, idx) => {
+        const active = latPower > 0.04 && ((idx % 2 === 0) ? Math.sin(elapsedClock * 6) > 0 : Math.sin(elapsedClock * 6) <= 0);
+        animatePlumeGroup(p, active, 0.55, (0.4 + latPower * 0.45) * flicker, 4.2);
+      });
+
+      // Color del LED y banner de acoplamiento
+      const isDocked = u >= 0.96;
+      statusLedMesh.material.color.setHex(isDocked ? 0x10b981 : 0x38bdf8);
+
+      // Actualizar HUD
+      updateHUD(kin, phaseNum, phaseName, badgeText, gripperLabel, thrusterLabel, gripForceN, isDocked);
+
+      // Seguimiento de cámara si está en modo 'follow'
+      if (simState.cameraMode === 'follow') {
+        const targetPos = smallSatGroup.position.clone();
+        controls.target.lerp(targetPos, 0.12);
+      }
+    }
+
+    // =========================================================================
+    // 7. INTERFAZ HUD Y CONTROLES DE USUARIO
+    // =========================================================================
+    const ui = {
+      statusBadge: document.getElementById('status-badge'),
+      statusDot: document.getElementById('status-dot'),
+      statusText: document.getElementById('status-text'),
+      dockedBanner: document.getElementById('docked-banner'),
+      phasePill: document.getElementById('phase-pill'),
+      phaseName: document.getElementById('hud-phase-name'),
+      time: document.getElementById('hud-time'),
+      totalTime: document.getElementById('hud-total-time'),
+      distance: document.getElementById('hud-distance'),
+      velocity: document.getElementById('hud-velocity'),
+      accel: document.getElementById('hud-accel'),
+      force: document.getElementById('hud-force'),
+      forceBar: document.getElementById('hud-force-bar'),
+      grippers: document.getElementById('hud-grippers'),
+      thrusters: document.getElementById('hud-thrusters'),
+      timelineSlider: document.getElementById('timeline-slider'),
+      scrubberPercent: document.getElementById('scrubber-percent'),
+      durationSlider: document.getElementById('duration-slider'),
+      durationInput: document.getElementById('duration-input'),
+      playPauseBtn: document.getElementById('play-pause-btn'),
+      playPauseLabel: document.getElementById('play-pause-label'),
+      iconPlay: document.getElementById('icon-play'),
+      iconPause: document.getElementById('icon-pause'),
+      resetBtn: document.getElementById('reset-btn'),
+      telemetryPanel: document.getElementById('telemetry-panel'),
+      toggleHudBtn: document.getElementById('toggle-hud-btn')
+    };
+
+    function updateHUD(kin, phaseNum, phaseName, badgeText, gripperLabel, thrusterLabel, gripForceN, isDocked) {
+      ui.phasePill.textContent = `FASE ${phaseNum}/4`;
+      ui.phaseName.textContent = phaseName;
+      ui.time.textContent = simState.currentTime.toFixed(1);
+      ui.totalTime.textContent = simState.totalDuration.toFixed(1);
+      ui.distance.textContent = kin.distance.toFixed(2);
+      ui.velocity.textContent = kin.velocity.toFixed(2);
+      ui.accel.textContent = (kin.acceleration >= 0 ? '+' : '') + kin.acceleration.toFixed(2);
+      ui.force.textContent = `${gripForceN} N`;
+      ui.forceBar.style.width = `${Math.round((gripForceN / simState.maxGripForceN) * 100)}%`;
+      ui.grippers.textContent = gripperLabel;
+      ui.thrusters.textContent = thrusterLabel;
+
+      ui.timelineSlider.value = Math.round(kin.u * 1000);
+      ui.scrubberPercent.textContent = `${Math.round(kin.u * 100)}%`;
+
+      ui.statusText.textContent = badgeText;
+      if (isDocked) {
+        ui.statusBadge.className = 'ml-1 hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-400/60 bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300';
+        ui.statusDot.className = 'h-2 w-2 rounded-full bg-emerald-400';
+        ui.dockedBanner.classList.remove('hidden');
+        ui.dockedBanner.classList.add('flex');
+        ui.grippers.className = 'font-mono-tech text-xs font-semibold text-emerald-400';
+      } else {
+        ui.statusBadge.className = 'ml-1 hidden sm:inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300';
+        ui.statusDot.className = 'h-2 w-2 rounded-full bg-sky-400 animate-pulse';
+        ui.dockedBanner.classList.add('hidden');
+        ui.dockedBanner.classList.remove('flex');
+        ui.grippers.className = 'font-mono-tech text-xs font-semibold text-slate-200';
+      }
+    }
+
+    function setCameraPreset(mode) {
+      simState.cameraMode = mode;
+
+      // Actualizar estilos de botones de cámara
+      document.querySelectorAll('.cam-btn').forEach(btn => {
+        const active = btn.dataset.cam === mode;
+        btn.className = active
+          ? 'cam-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition bg-sky-500/25 text-sky-200 border border-sky-400/50'
+          : 'cam-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition text-slate-300 hover:bg-slate-800 border border-transparent';
+      });
+
+      if (mode === 'general') {
+        camera.position.set(14.5, 6.8, 14.5);
+        controls.target.set(3.5, 0, 2.0);
+      } else if (mode === 'grippers') {
+        // Zoom enfocado directamente en las pinzas abrazando y apretando la esquina frontal-derecha
+        camera.position.set(2.95, 1.15, 1.35);
+        controls.target.set(1.35, 0.0, -0.20);
+      } else if (mode === 'follow') {
+        const p = smallSatGroup.position;
+        camera.position.set(p.x + 2.8, p.y + 1.5, p.z + 2.8);
+        controls.target.copy(p);
+      } else if (mode === 'side') {
+        // Vista del satélite objetivo completo (2 toneladas)
+        camera.position.set(-7.5, 4.8, 7.5);
+        controls.target.set(0, 0, -2.0);
+      }
+      controls.update();
+    }
+
+    function updatePlayPauseUI() {
+      if (simState.isPlaying) {
+        ui.playPauseLabel.textContent = 'Pausar';
+        ui.iconPlay.classList.add('hidden');
+        ui.iconPause.classList.remove('hidden');
+      } else {
+        ui.playPauseLabel.textContent = 'Reproducir';
+        ui.iconPlay.classList.remove('hidden');
+        ui.iconPause.classList.add('hidden');
+      }
+    }
+
+    function bindControls() {
+      // Play / Pausa
+      ui.playPauseBtn.addEventListener('click', () => {
+        if (simState.currentTime >= simState.totalDuration) {
+          simState.currentTime = 0;
+        }
+        simState.isPlaying = !simState.isPlaying;
+        updatePlayPauseUI();
+      });
+
+      // Reiniciar
+      ui.resetBtn.addEventListener('click', () => {
+        simState.currentTime = 0;
+        simState.isPlaying = true;
+        updatePlayPauseUI();
+      });
+
+      // Velocidad de reproducción
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          simState.playbackSpeed = parseFloat(btn.dataset.speed);
+          document.querySelectorAll('.speed-btn').forEach(b => {
+            const isSel = b === btn;
+            b.className = isSel
+              ? 'speed-btn rounded-lg px-2 py-1 text-xs font-mono-tech bg-sky-500/25 text-sky-300 font-semibold transition'
+              : 'speed-btn rounded-lg px-2 py-1 text-xs font-mono-tech text-slate-300 hover:bg-slate-800 transition';
+          });
+        });
+      });
+
+      // Línea de tiempo interactiva (scrubber)
+      ui.timelineSlider.addEventListener('input', (e) => {
+        const u = parseFloat(e.target.value) / 1000;
+        simState.currentTime = u * simState.totalDuration;
+      });
+
+      // Duración total (slider y caja numérica sincronizados)
+      function applyTotalDuration(newVal) {
+        const clamped = Math.max(5, Math.min(180, Number(newVal) || 25));
+        const currentProgress = simState.currentTime / simState.totalDuration;
+        simState.totalDuration = clamped;
+        simState.currentTime = currentProgress * clamped;
+        ui.durationSlider.value = clamped;
+        ui.durationInput.value = clamped;
+      }
+
+      ui.durationSlider.addEventListener('input', (e) => applyTotalDuration(e.target.value));
+      ui.durationInput.addEventListener('change', (e) => applyTotalDuration(e.target.value));
+
+      // Botones de cámara
+      document.querySelectorAll('.cam-btn').forEach(btn => {
+        btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+      });
+
+      // Colapsar/mostrar panel de telemetría
+      ui.toggleHudBtn.addEventListener('click', () => {
+        ui.telemetryPanel.classList.toggle('hidden');
+      });
+
+      // En pantallas muy pequeñas, iniciar con telemetría colapsada para despejar la vista 3D
+      if (window.innerWidth < 640) {
+        ui.telemetryPanel.classList.add('hidden');
+      }
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // =========================================================================
+    // 8. BUCLE PRINCIPAL DE ANIMACIÓN
+    // =========================================================================
+    let lastFrameTime = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = lastFrameTime ? Math.min(0.1, (now - lastFrameTime) / 1000) : 0;
+      lastFrameTime = now;
+
+      if (simState.isPlaying) {
+        simState.currentTime += dt * simState.playbackSpeed;
+        if (simState.currentTime >= simState.totalDuration) {
+          simState.currentTime = simState.totalDuration;
+          simState.isPlaying = false;
+          updatePlayPauseUI();
+        }
+      }
+
+      updateSimulationVisuals(now * 0.001);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      initScene();
+      bindControls();
+      updatePlayPauseUI();
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
